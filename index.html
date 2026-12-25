@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>刺繍の雪の村</title>
+<meta name="claude:search" content="A holiday card that embroiders itself. On white-grey linen, two points of light, one gold and one ice blue, work as needles: each walks in from a bottom corner leaving footprints. They meet at the foot of the tree and, joined by a ribbon of light, go round together to stitch snowy ground, small houses with white roofs and a tall pine, then meet at the top to sew a gold star. Knots light up on the tree, snowflakes appear, a fox in a green scarf and two cats are stitched sitting close together in the snow, touching the cloth brings a warm light, and the greeting Merry Christmas fades in with a button to watch again. Hand-embroidery look in greys, white and gold; an animated e-card.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,600&family=Shippori+Mincho:wght@500;600&display=swap">
+<style>
+:root{
+  /* one pale linen world, single theme: a full-screen canvas of stitches, greeting above the tree, year and replay below */
+  color-scheme:light;
+  --linen:#ede8de;
+  --ink:#2b2730;
+  --thread:#5d6672;
+  --gold:#b98f35;
+  --ice:#6f9cc4;
+  --display:"Cormorant Garamond",Georgia,"Times New Roman","Noto Serif",serif;
+  --body:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","Noto Serif CJK JP",serif;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+html,body{height:100%;margin:0}
+body{background:var(--linen);color:var(--ink);font-family:var(--body);overflow:hidden;position:relative}
+</style>
+</head>
+<body>
+
+<style>
+#cloth{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+</style>
+<canvas id="cloth" role="img" aria-label="白とグレーの麻布に、金色と氷色の二つの光が針になって雪の村とツリーを刺繍していく。最後にツリーのてっぺんで出会い、金の星を縫う"></canvas>
+
+<style>
+.over{position:absolute;left:0;right:0;margin:0;text-align:center;transform:translateY(-50%);opacity:0;transition:opacity 2.4s ease;pointer-events:none;color:var(--ink)}
+.over.show{opacity:1}
+#m1{font-family:var(--display);font-style:italic;font-weight:600;line-height:1.05;white-space:nowrap;text-shadow:0 1px 0 rgba(255,255,255,.85),0 2px 4px rgba(38,42,58,.22)}
+#m2{font-weight:600;line-height:1.5;white-space:pre-line;padding:0 20px;text-shadow:0 1px 0 rgba(255,255,255,.8)}
+#m2:empty{display:none}
+#yr{font-weight:600;letter-spacing:.42em;text-indent:.42em;color:var(--ink)}
+#again{position:absolute;left:50%;transform:translate(-50%,-50%);font:inherit;font-weight:600;letter-spacing:.06em;color:var(--ink);background:rgba(255,255,255,.72);border:1.5px solid var(--ink);border-radius:999px;padding:.6em 1.5em;min-height:46px;cursor:pointer;opacity:0;visibility:hidden;transition:opacity 1.4s ease,visibility 0s 1.4s}
+#again.show{opacity:1;visibility:visible;transition:opacity 1.4s ease}
+#again:hover{background:#fff}
+#again:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+</style>
+<h1 id="m1" class="over">Merry Christmas</h1>
+<p id="m2" class="over"></p>
+<p id="yr" class="over">2026</p>
+<button id="again" type="button">もう一度見る</button>
+
+<script>
+(function(){
+  // 添える一言。空のままなら「Merry Christmas」だけ。一行に収まる長さで
+  const MESSAGE = '';
+
+  const cv=document.getElementById('cloth'),ctx=cv.getContext('2d');
+  const m1=document.getElementById('m1'),m2=document.getElementById('m2'),yr=document.getElementById('yr'),again=document.getElementById('again');
+  m2.textContent=MESSAGE;
+
+  const DW=360,DH=640,CX=180;
+  const T_IN=0.3,T_START=1.0,T_WALK=4.3,T_MEET=5.3;
+  let T_END=19;
+  const C={char:'#47424b',slate:'#6c6872',steel:'#96929b',silver:'#b8b3b6',white:'#f6f0e3',gold:'#d2a13a',ice:'#86abd0',wood:'#8b6a54',flake:'#f6f0e3'};
+
+  let seed=20261225;
+  function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}
+  const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+  const lerp=(a,b,f)=>a+(b-a)*f;
+
+  // ---- the pattern: every stitch, in sewing order, one list per needle ----
+  const g1=x=>486+6*Math.sin(x*0.035+1)+3*Math.sin(x*0.09);
+  const g2=x=>530+7*Math.sin(x*0.028+2.5);
+  const h1=x=>402+13*Math.sin(x*0.02+0.6)+6*Math.sin(x*0.055+2);
+  const slope=(f,x)=>(f(x+2)-f(x-2))/4;
+  const treeW=y=>{const t=clamp((y-215)/255,0,1);return 6+56*t*(0.6+0.4*((t*5)%1));};
+  const tracks=[[],[]],pops=[],chim=[],wins=[],seq=[];
+  const starts=[[-18,634],[DW+18,628]];
+  const sst=(a,b,x)=>{x=clamp((x-a)/(b-a),0,1);return x*x*(3-2*x);};
+  const mk=(x1,y1,x2,y2,col,w)=>({k:'l',x1,y1,x2,y2,col,w:w*1.22});
+
+  // footprints: each light walks in from its own corner to the foot of the tree
+  function footprints(sg){
+    const n=sg<0?0:1,X=d=>CX+sg*d,out=[];
+    const P=u=>[X(150-142*u)+(n?5:8)*Math.sin(u*6.283+(n?0.9:0)),(n?612:618)-(n?117:123)*u];
+    for(let k=0,u=0;u<0.97;k++){
+      const p=P(u),q=P(u+0.01),a=Math.atan2(q[1]-p[1],q[0]-p[0]),sz=3.7-1.5*u,off=(k%2?1:-1)*(2.6-0.9*u);
+      const fx=p[0]-Math.sin(a)*off,fy=p[1]+Math.cos(a)*off;
+      out.push(mk(fx-Math.cos(a)*sz/2,fy-Math.sin(a)*sz/2,fx+Math.cos(a)*sz/2,fy+Math.sin(a)*sz/2,'#a9a7b8',2.5-0.6*u));
+      u+=0.046-0.014*u;
+    }
+    return out;
+  }
+  // the snowy ground line; each house is sewn as the two reach it
+  function ground1(sg,S,outward,hs){
+    const ds=[],todo=hs.slice();
+    for(let d=7;d<156;d+=12.5)ds.push(d);
+    if(!outward)ds.reverse();
+    ds.forEach(d=>{
+      const a=outward?d:d+8,b=outward?d+8:d;
+      S.push(mk(CX+sg*a,g1(CX+sg*a),CX+sg*b,g1(CX+sg*b),C.steel,2.1));
+      while(todo.length&&(outward?todo[0].d<=d+12.5:todo[0].d>=d-4.5))house(sg,todo.shift(),S);
+    });
+  }
+  function house(sg,h,S){
+    const st=(x1,y1,x2,y2,col,w)=>S.push(mk(x1,y1,x2,y2,col,w));
+    const x=CX+sg*h.d,yb=g1(x)-2,l=x-h.w/2,r=x+h.w/2,top=yb-h.h,ev=h.w/2+4;
+    // walls filled with thread: boards laid across on some houses, upright on others
+    if(h.across){
+      let row=0;
+      for(let y=yb-1.4;y>top+0.5;y-=2.7,row++){const cut=l+h.w*(row%2?0.38:0.62);st(l+1,y,cut,y,h.col,2.5);st(cut,y,r-1,y,h.col2,2.5);}
+    }else{
+      let i=0;
+      for(let xx=l+1.4;xx<r-0.6;xx+=2.7,i++){const mid=yb-h.h*(i%2?0.42:0.6);st(xx,yb-1,xx,mid,i%3?h.col:h.col2,2.5);st(xx,mid,xx,top+1,i%3?h.col2:h.col,2.5);}
+    }
+    st(l,yb,l,top,C.char,1.7);st(r,top,r,yb,C.char,1.7);st(r,yb,l,yb,C.char,1.7);
+    // door with a small brass handle
+    const dx=h.win>1?x:x-h.w*0.2;
+    for(let i=-1;i<=1;i++)st(dx+i*2.3,yb-1.2,dx+i*2.3,yb-11,C.wood,2.4);
+    st(dx-3.8,yb-12,dx+3.8,yb-12,C.char,1.3);
+    st(dx+1.7,yb-6.3,dx+2.5,yb-5.5,C.gold,1.5);
+    // windows: lamplit panes, a frame and glazing bars, snow on the sill
+    const wl=h.win>1?[[x-h.w*0.31,yb-h.h*0.58],[x+h.w*0.31,yb-h.h*0.58]]:[[x+h.w*0.2,yb-h.h*(h.hi?0.72:0.62)]];
+    wl.forEach(wp=>{
+      for(let i=-1;i<=1;i++)st(wp[0]+i*2.4,wp[1]+3.6,wp[0]+i*2.4,wp[1]-3.6,C.gold,2.6);
+      wins.push({x:wp[0],y:wp[1],it:S[S.length-1]});
+      st(wp[0]-4.2,wp[1]-4.5,wp[0]+4.2,wp[1]-4.5,C.char,1.2);
+      st(wp[0],wp[1]-3.6,wp[0],wp[1]+3.6,C.char,0.85);st(wp[0]-3.6,wp[1],wp[0]+3.6,wp[1],C.char,0.85);
+      st(wp[0]-4.7,wp[1]+4.9,wp[0]+4.7,wp[1]+4.9,C.white,1.9);
+    });
+    // shade under the eave, then a deep roof of snow with a thick lip
+    st(l+0.5,top+2.4,r-0.5,top+2.4,C.char,1.5);
+    for(let o=-ev+1.3;o<ev;o+=2.6)st(x+o,top+1,x+o,top-h.r*(1-Math.abs(o)/ev)-1,C.white,2.9);
+    for(let q=0;q<4;q++)st(x-ev+q*ev/2,top+1.2,x-ev+(q+1)*ev/2,top+1.2,C.white,3.1);
+    st(x-ev,top,x-ev/2,top-h.r/2,C.steel,1.5);st(x-ev/2,top-h.r/2,x,top-h.r,C.steel,1.5);
+    st(x,top-h.r,x+ev/2,top-h.r/2,C.steel,1.5);st(x+ev/2,top-h.r/2,x+ev,top,C.steel,1.5);
+    if(h.ch){
+      const o=sg*h.w*0.24,cx2=x+o,cy=top-h.r*(1-Math.abs(o)/ev);
+      st(cx2-1.3,cy+1,cx2-1.3,cy-8,C.char,2.4);st(cx2+1.3,cy+1,cx2+1.3,cy-8,C.char,2.4);
+      st(cx2-2.7,cy-9.2,cx2+2.7,cy-9.2,C.white,2.4);
+      chim.push([cx2,cy-14]);
+    }
+    st(l-3.6,yb+0.9,l+3,yb-0.7,C.white,2.4);st(r-3,yb-0.7,r+3.6,yb+0.9,C.white,2.4);
+  }
+  // far ridge with a row of tiny pines; walked outward from the centre, or back in
+  function ridge(sg,S,outward){
+    const X=d=>CX+sg*d,tiny=sg<0?[150,118,104,66]:[156,140,97,72,58],ds=[];
+    for(let d=4;d<160;d+=11)ds.push(d);
+    if(!outward)ds.reverse();
+    ds.forEach(d=>{
+      const a=outward?d:d+7,b=outward?d+7:d;
+      S.push(mk(X(a),h1(X(a)),X(b),h1(X(b)),C.steel,1.9));
+      tiny.forEach(td=>{
+        if(td<d||td>=d+11)return;
+        const x=X(td),y=h1(x),hh=8+((td*7)%5);
+        S.push(mk(x,y,x,y-hh,C.slate,1.8),mk(x,y-hh*0.45,x-3.2,y-1,C.slate,1.7),mk(x,y-hh*0.45,x+3.2,y-1,C.slate,1.7),mk(x-2.4,y-hh*0.5,x,y-hh-0.5,C.white,1.6));
+      });
+    });
+  }
+  function drifts(sg,S){
+    (sg<0?[[160,566,3],[118,612,2]]:[[160,572,3],[120,606,2]]).forEach(ar=>{
+      for(let i=0;i<ar[2];i++){const d=ar[0]-i*11;S.push(mk(CX+sg*d,ar[1]+2.5*Math.sin(i*1.1),CX+sg*(d-7),ar[1]+2.5*Math.sin(i*1.1+0.7),C.silver,1.9));}
+    });
+  }
+  function ground2(sg,S,inward){
+    const ds=[];for(let d=160;d>8;d-=17)ds.push(d);
+    if(!inward)ds.reverse();
+    ds.forEach(d=>{const a=inward?d:d-10,b=inward?d-10:d;S.push(mk(CX+sg*a,g2(CX+sg*a),CX+sg*b,g2(CX+sg*b),C.silver,2));});
+  }
+  function pine(sg,q,S){
+    const x=CX+sg*q[0],yb=g2(x)-1,hh=q[1],hw=q[2];
+    S.push(mk(x,yb,x,yb-6,C.wood,2.4));
+    for(let i=0;i<5;i++){
+      const y=yb-6-i*hh/5,w=hw*(1-i/5.6);
+      S.push(mk(x,y-hh/5-1,x-w,y,i%2?C.slate:C.steel,2.2),mk(x,y-hh/5-1,x+w,y,i%2?C.slate:C.steel,2.2));
+      if(i%2===0)S.push(mk(x-sg*w,y-0.5,x-sg*w*0.45,y-hh/8-1.5,C.white,1.9));
+    }
+  }
+
+  // ---- the order of work. First each walks in alone; from the foot of the tree on, they sew everything as a pair ----
+  const fl=footprints(-1),fr=footprints(1);
+  for(let i=0;i<Math.min(fl.length,fr.length);i++)seq.push(fl[i],fr[i]);
+  const nFoot=seq.length;
+  seq.push(mk(CX-4,474,CX-4,491,C.wood,3.2),mk(CX+4,474,CX+4,491,C.wood,3.2));
+  // one unbroken walk: out along the left houses, back across the far ridge, home along the right houses
+  ground1(-1,seq,true,[{d:84,w:22,h:16,r:13,win:1,col:'#c9c1ba',col2:'#bbb3ae'},{d:128,w:36,h:25,r:19,win:2,ch:1,across:1,col:'#8d8590',col2:'#9b939c'}]);
+  ridge(-1,seq,false);ridge(1,seq,true);
+  ground1(1,seq,false,[{d:134,w:38,h:18,r:14,win:2,across:1,col:'#b3acb2',col2:'#a49da6'},{d:88,w:22,h:33,r:15,win:1,hi:1,ch:1,col:'#6f6974',col2:'#7d7782'}]);
+  if(seq.length%2)seq.push(mk(CX-0.6,492.6,CX+0.6,492.6,C.wood,2.4));
+  // the tall pine, one on each side of every branch, bottom to top
+  const shades=[C.slate,C.char,C.steel];
+  for(let k=0;k<34;k++){
+    const y=468-k*7.3,w=treeW(y),t=(y-215)/255;
+    seq.push(mk(CX,y-7,CX-w,y+3,shades[(k*7)%3],2.8),mk(CX,y-7,CX+w,y+3,shades[(k*7+2)%3],2.8));
+    if(k===0)seq[seq.length-2].tree=1;
+    if(k<33)seq.push(mk(CX,y-3.4,CX-w*0.72,y+5.2,k%2?C.steel:C.silver,2.1),mk(CX,y-3.4,CX+w*0.72,y+5.2,k%2?C.steel:C.silver,2.1));
+    if(((t*5)%1)>0.72&&w>18)seq.push(mk(CX-w,y+0.5,CX-w*0.5,y-3.6,C.white,2.8),mk(CX+w,y+0.5,CX+w*0.5,y-3.6,C.white,2.8));
+  }
+  // the star: half each, both ending in the centre
+  [[180,0,13],[225,315,8],[135,45,8],[270,90,13]].forEach(a=>{
+    [a[0],a[1]].forEach(deg=>{const q=deg*Math.PI/180;seq.push(mk(CX+Math.cos(q)*a[2],203+Math.sin(q)*a[2],CX,203,C.gold,2.7));});
+  });
+  seq.forEach((it,i)=>tracks[i%2].push(it));
+
+  // timing: each pair of stitches is sewn at the same moment, one by each light.
+  // The pair never travels faster than a walking pace: where the work would carry them along too quickly, they wait.
+  (function(){
+    const M=0.42,V=90,pos=[starts[0].slice(),starts[1].slice()];
+    let t=0,tf=0,cen=null;
+    const win=[];
+    for(let i=0;i<seq.length;i+=2){
+      if(i===nFoot){tf=t;cen=[(pos[0][0]+pos[1][0])/2,(pos[0][1]+pos[1][1])/2];win.push(cen);}
+      const pair=[seq[i],seq[i+1]].filter(Boolean);
+      let gap=0,dur=0;
+      pair.forEach((it,n)=>{
+        gap=Math.max(gap,M*Math.hypot(it.x1-pos[n][0],it.y1-pos[n][1])/520);
+        it.d=M*(0.03+Math.hypot(it.x2-it.x1,it.y2-it.y1)/420);dur=Math.max(dur,it.d);
+      });
+      if(gap<0.004)gap=0;
+      if(i>=nFoot){
+        // measured on the averaged position of the last few pairs, so the to-and-fro inside one house costs nothing
+        const nc=[0,0];pair.forEach(it=>{nc[0]+=it.x2/pair.length;nc[1]+=it.y2/pair.length;});
+        win.push(nc);if(win.length>8)win.shift();
+        const av=[0,0];win.forEach(q=>{av[0]+=q[0]/win.length;av[1]+=q[1]/win.length;});
+        const need=Math.hypot(av[0]-cen[0],av[1]-cen[1])/V;
+        if(gap+dur<need)gap=need-dur;
+        cen=av;
+      }
+      pair.forEach((it,n)=>{it.t0=t+gap;it.t1=it.t0+it.d;pos[n]=[it.x2,it.y2];});
+      t+=gap+dur;
+    }
+    const kf=(T_WALK-T_START)/tf;
+    seq.forEach((it,i)=>{
+      if(i<nFoot){it.t0=T_START+it.t0*kf;it.t1=T_START+it.t1*kf;}
+      else{it.t0=T_MEET+(it.t0-tf);it.t1=T_MEET+(it.t1-tf);}
+    });
+    T_END=T_MEET+(t-tf);
+  })();
+
+  // the near snow grows by itself around each of them as they walk in: drifts, a line of snow, small pines
+  (function(){
+    const foot=seq.slice(0,nFoot),objs=[],one=f=>{const S=[];f(S);return S;};
+    [-1,1].forEach(sg=>{
+      one(S=>drifts(sg,S)).forEach(it=>objs.push([it]));
+      one(S=>ground2(sg,S,true)).forEach(it=>objs.push([it]));
+      (sg<0?[[80,23,8],[132,30,10]]:[[70,20,7],[118,34,11],[152,17,6]]).forEach(q=>objs.push(one(S=>pine(sg,q,S))));
+    });
+    objs.forEach(o=>{
+      const mx=(o[0].x1+o[0].x2)/2,my=(o[0].y1+o[0].y2)/2;
+      let best=1e9,bt=0;
+      foot.forEach(f=>{const d=Math.hypot(f.x1-mx,f.y1-my);if(d<best){best=d;bt=f.t0;}});
+      o.forEach((it,j)=>{it.t0=bt+0.4+best*0.016+j*0.045;pops.push(it);});
+    });
+  })();
+
+  // where the two lights are: not the darting needle tips but a calm path that follows the work,
+  // and once they have met, the two circle each other slowly around the same spot
+  const HZ=30,NS=Math.ceil((T_END+2)*HZ)+2,path=[new Float32Array(NS*2),new Float32Array(NS*2)];
+  for(let n=0;n<2;n++){
+    const L=tracks[n],a=1-Math.exp(-(1/HZ)/0.4);
+    let i=0,sx=starts[n][0],sy=starts[n][1];
+    for(let k=0;k<NS;k++){
+      const t=k/HZ;
+      while(i<L.length&&L[i].t1<=t)i++;
+      let hx=CX,hy=203;
+      if(i<L.length){
+        const it=L[i];
+        if(t>=it.t0){const f=(t-it.t0)/(it.t1-it.t0);hx=lerp(it.x1,it.x2,f);hy=lerp(it.y1,it.y2,f);}
+        else{
+          const px=i?L[i-1].x2:starts[n][0],py=i?L[i-1].y2:starts[n][1],pt=i?L[i-1].t1:T_IN;
+          const f=sst(0,1,(t-pt)/Math.max(1e-4,it.t0-pt));hx=lerp(px,it.x1,f);hy=lerp(py,it.y1,f);
+        }
+      }
+      sx+=(hx-sx)*a;sy+=(hy-sy)*a;
+      path[n][k*2]=sx;path[n][k*2+1]=sy;
+    }
+  }
+  function calm(n,t){const u=clamp(t*HZ,0,NS-1.001),k=Math.floor(u),f=u-k,P=path[n];return [lerp(P[k*2],P[k*2+2],f),lerp(P[k*2+1],P[k*2+3],f)];}
+  function lights(t){
+    const a=calm(0,t),b=calm(1,t),g=sst(T_WALK-0.3,T_MEET,t);
+    const cx=(a[0]+b[0])/2,cy=(a[1]+b[1])/2,r=9*(1-sst(T_END-0.9,T_END,t)),q=1.5*(t-T_MEET)+Math.PI;
+    return [[lerp(a[0],cx+Math.cos(q)*r,g),lerp(a[1],cy+Math.sin(q)*r*0.8,g)],[lerp(b[0],cx-Math.cos(q)*r,g),lerp(b[1],cy-Math.sin(q)*r*0.8,g)]];
+  }
+
+  // the ground cloth of thread: sky, far slopes and snow filled with short stitches, laid a little behind the needles
+  const fills=[];
+  (function(){
+    const treeT0=tracks[0].find(it=>it.tree).t0;
+    const near=seq.filter((it,i)=>i<nFoot||i%2===0).map(it=>[(it.x1+it.x2)/2,(it.y1+it.y2)/2,it.t0]);
+    let row=0;
+    for(let y=16;y<625;y+=2.6,row++){
+      for(let x=14+(row%2?4.2:0)+rnd()*2;x<346;x+=8.6){
+        const cx=x+rnd()*1.5,len=8+rnd()*6,edge=1-Math.abs(cx-CX)/170,j=(rnd()-0.5)*9;
+        let ang,col,tr;
+        if(y<h1(cx)){
+          ang=-0.42+0.28*Math.sin(cx*0.011+y*0.017);
+          const f=clamp((y-16)/390,0,1);
+          col=[197,202,214].map((v,i)=>v+([232,223,218][i]-v)*Math.pow(f,1.6)+j);
+          tr=y>215?lerp(treeT0,T_END,clamp((468-y)/253,0,1))+0.25:T_END+0.2+1.3*(215-y)/200;
+        }else{
+          const f=y<g1(cx)?h1:(y<g2(cx)?g1:g2),sl=slope(f,cx);
+          ang=Math.atan(sl)*(f===g2?clamp(1-(y-g2(cx))/110,0.15,1):1)+(f===h1?0.24:(f===g1?-0.14:0.32*Math.sin(cx*0.021+y*0.035)));
+          const base=f===h1?[228,226,230]:(f===g1?[239,234,226]:[245,240,230]),sh=clamp(sl*2.2,0,1);
+          col=base.map((v,i)=>v-sh*[26,24,12][i]+j);
+          wins.forEach(w=>{const d=Math.hypot(cx-w.x,(y-(w.y+16))*1.5);if(d<34){const k=Math.pow(1-d/34,2)*0.6;col=col.map((v,i)=>v+([255,222,160][i]-v)*k);}});
+          let best=1e9,bt=0;
+          for(let q=0;q<near.length;q++){const ddx=near[q][0]-cx,ddy=near[q][1]-y,dd=ddx*ddx+ddy*ddy;if(dd<best){best=dd;bt=near[q][2];}}
+          tr=bt+0.15+Math.sqrt(best)*0.012;
+        }
+        const sheen=6*Math.cos(2*(ang+0.6));col=col.map(v=>v+sheen);   // thread catches the light by its direction
+        const dx=Math.cos(ang)*len/2,dy=Math.sin(ang)*len/2;
+        fills.push({x1:cx-dx,y1:y-dy,x2:cx+dx,y2:y+dy,col:'rgb('+col.map(v=>clamp(Math.round(v),0,255)).join(',')+')',t:tr+rnd()*0.45,f:rnd()});
+      }
+    }
+    fills.sort((a,b)=>a.t-b.t);
+  })();
+
+  // knots on the tree, then snowflakes: these light up by themselves once the star is sewn
+  const knots=[];
+  pops.push({k:'o',x:CX,y:203,r:3.9,col:C.gold,t0:T_END});
+  for(let i=0;i<16;i++){
+    const t=0.95-i*0.055,y=215+255*t,w=treeW(y)*0.62;
+    const it={k:'o',x:CX+Math.sin(i*2.4+0.5)*w,y,r:i%2?4.1:4.7,col:i%2?C.ice:C.gold,t0:T_END+0.35+i*0.085};
+    pops.push(it);knots.push(it);
+  }
+  const free=(x,y)=>{
+    if(y<74)return true;
+    if(y<170||y>432)return false;
+    return Math.abs(x-CX)>(y<215?16:10+62*(y-215)/255+14);
+  };
+  let tp=T_END+0.7;
+  const placed=[];
+  for(let i=0,guard=0;i<50&&guard<4000;guard++){
+    const x=24+rnd()*312,y=26+rnd()*406;
+    if(!free(x,y)||placed.some(q=>Math.hypot(q[0]-x,q[1]-y)<19))continue;
+    placed.push([x,y]);
+    if(i%3===0)pops.push({k:'f',x,y,r:3.6+rnd()*2.6,a:rnd()*Math.PI,col:C.white,t0:tp});
+    else pops.push({k:'d',x,y,a:rnd()*Math.PI,col:i%2?C.white:'#eef1f4',t0:tp});
+    tp+=0.045;i++;
+  }
+  // three small visitors, after handmade originals: a glass fox gazing up at the star, and two clay cats cheek to cheek.
+  // They are stitched last, once the star is lit, and are left out of the pencilled pattern so they come as a surprise.
+  (function(){
+    const T_PET=T_END+1.0,F=[],A=[],B=[],eyes=[];
+    // a filled shape in close rows; each row is shortened by the thread's rounded end so the outline stays round
+    const blob=(S,cx,cy,rx,ry,ang,col,w,sp)=>{
+      const c=Math.cos(ang),sn=Math.sin(ang);sp=sp||2.45;
+      for(let o=-ry+sp/2;o<ry;o+=sp){
+        const hl=rx*Math.sqrt(Math.max(0,1-(o/ry)*(o/ry)))-w*0.6;
+        if(hl>=0.5)S.push(mk(cx-c*hl-sn*o,cy-sn*hl+c*o,cx+c*hl-sn*o,cy+sn*hl+c*o,col,w));
+      }
+    };
+    const eye=(x,y)=>eyes.push({k:'o',x,y,r:2.55,col:'#a8d0e2'},{k:'o',x,y,r:1.6,col:'#241d21'},{k:'o',x:x+0.65,y:y-0.75,r:0.55,col:'#ffffff'});
+    const DK='#4d3d38',DK2='#33282a',TP='#a8978a',LG='#aba5a4',LG2='#c8c2be',OL='#857f7e',PK='#e0a09a',W=C.white;
+    const OR='#e0862c',OR2='#c66f1c',GR='#a2d043',GR2='#7aa92b',FT='#3a2a26';
+
+    // the fox: sitting upright, nose in the air, a green scarf tied in a bow
+    F.push(mk(159,562,158.2,570,OR,3),mk(158.2,570,151,575.2,OR,3),mk(151,575.2,142.5,574.6,W,3.1));
+    blob(F,151,560,8.6,12.6,0,OR,2.3);
+    blob(F,146.6,557,3.6,8.2,0,W,2.2);
+    F.push(mk(146,568.6,146.4,572.4,FT,2.5),mk(150.4,569,150.8,572.8,FT,2.5));
+    blob(F,148.4,541.6,6.6,5.6,-0.7,OR,2.2,2.2);
+    F.push(mk(146,539.6,142.4,535.2,W,2.1),mk(147.4,543.2,143.2,537,W,2.1),mk(144.4,543.8,148.6,546.8,W,1.9));
+    F.push(mk(151,537.2,153.8,532.2,OR2,2.2),mk(153.8,532.2,154.8,538.2,OR2,2.2),mk(154.6,539.8,158.2,536.8,OR,2.1),mk(158.2,536.8,156.4,542.2,OR,2.1));
+    F.push(mk(143.4,548.8,154.8,547.2,GR,3),mk(155,547.2,160.6,543.6,GR,2.6),mk(155,547.4,161,550.4,GR,2.6),mk(155.4,548.4,157.8,553.6,GR2,2.1));
+    eyes.push({k:'o',x:155.2,y:547.4,r:1.5,col:GR2},{k:'o',x:141.9,y:534.5,r:1.25,col:'#241d21'},{k:'o',x:147.6,y:539.7,r:1.2,col:'#241d21'});
+
+    // the dark cat: round body behind, tail straight up, big round face in front
+    A.push(mk(178,542,177.4,534,DK,2.9),mk(177.4,534,177,527,DK,2.7),mk(177,527,177.6,521,DK,2.5));
+    A.push(mk(175.2,536.4,179.8,535.6,DK2,1.1),mk(174.8,529.6,179.4,529,DK2,1.1),mk(175.2,523.4,179.6,523,DK2,1.1));
+    blob(A,178,549,10.6,9.6,0,DK,2.3);
+    A.push(mk(172.4,544,173.6,551,DK2,1.2),mk(178,542.6,178,550,DK2,1.2),mk(183.6,544,182.4,551,DK2,1.2));
+    A.push(mk(171,571.4,169.2,576.2,TP,2.8),mk(185,571.4,186.6,576.2,TP,2.8));
+    blob(A,178,563.2,9.8,8.9,0,TP,2.1,2.2);
+    A.push(mk(170.4,557.6,171.4,551.4,DK,2.2),mk(171.4,551.4,175.2,555.2,DK,2.2),mk(180.8,555.2,184.6,551.4,DK,2.2),mk(184.6,551.4,185.6,557.6,DK,2.2));
+    A.push(mk(172.2,555.6,172.5,553.6,PK,1.3),mk(183.8,555.6,183.5,553.6,PK,1.3));
+    A.push(mk(176.4,556.2,176.6,558.6,'#6a564d',1.1),mk(178,555.8,178,558.9,'#6a564d',1.1),mk(179.6,556.2,179.4,558.6,'#6a564d',1.1));
+    A.push(mk(176,567.9,177.8,569,W,1.7),mk(178.2,569,180,567.9,W,1.7),mk(177.4,566.4,178.6,566.4,PK,1.5));
+    eye(174.1,562.4);eye(181.9,562.4);
+
+    // the pale cat: stretched out long, hind legs kicked up behind
+    blob(B,204.6,548,13,7,-1.15,LG,2.3);
+    B.push(mk(211,537.6,213.4,527.2,LG,2.6),mk(214.4,540,220.2,531.8,LG,2.6),mk(208.4,536,205.2,529.6,OL,2.1),mk(205.2,529.6,208,525.6,OL,2));
+    B.push(mk(192,572,190.4,576.4,LG2,2.8),mk(205,572,206.6,576.4,LG2,2.8));
+    blob(B,198.4,564,9.4,8.7,0,LG2,2.1,2.2);
+    B.push(mk(191.2,558.8,192.2,552.8,OL,2.2),mk(192.2,552.8,195.8,556.6,OL,2.2),mk(201,556.6,204.6,552.8,OL,2.2),mk(204.6,552.8,205.6,558.8,OL,2.2));
+    B.push(mk(193,557,193.3,555,PK,1.3),mk(203.8,557,203.5,555,PK,1.3));
+    B.push(mk(196.4,568.7,198.2,569.8,W,1.7),mk(198.6,569.8,200.4,568.7,W,1.7),mk(197.8,567.2,199,567.2,PK,1.5));
+    eye(194.7,563.4);eye(202.1,563.4);
+
+    [F,A,B].forEach(L=>L.forEach((it,j)=>{it.t0=T_PET+j*0.05;it.nosk=1;pops.push(it);}));
+    const te=T_PET+Math.max(F.length,A.length,B.length)*0.05+0.15;
+    eyes.forEach((e,i)=>{e.t0=te+i*0.035;e.nosk=1;pops.push(e);});
+  })();
+  chim.forEach(c=>{for(let i=0;i<4;i++)pops.push({k:'d',x:c[0]+i*1.6+i*i*0.5,y:c[1]-i*6.5,a:-1.1,col:C.white,t0:T_END+0.5+i*0.17});});
+  pops.sort((a,b)=>a.t0-b.t0);
+  pops.forEach(p=>{p.t1=p.t0+0.32;});
+  const T_TEXT=T_END+3.6,T_BTN=T_END+6.2;
+
+  // ---- drawing ----
+  const hsh=(x,y)=>{const v=Math.sin(x*12.9898+y*78.233)*43758.5453;return v-Math.floor(v);};
+  let K=1;
+  function noShadow(c){c.shadowColor='transparent';c.shadowBlur=0;c.shadowOffsetX=0;c.shadowOffsetY=0;}
+  // one sewn thread: a soft cast shadow, a rounded body, the twist of its plies, a couple of loose fibres
+  function seg(c,x1,y1,x2,y2,col,w){
+    const dx=x2-x1,dy=y2-y1,len=Math.hypot(dx,dy);
+    if(len<0.05)return;
+    const ux=dx/len,uy=dy/len,white=col===C.white,ga=c.globalAlpha;
+    c.lineCap='round';
+    c.shadowColor='rgba(64,46,44,'+(white?0.44:0.38)+')';c.shadowBlur=2.6*K;c.shadowOffsetX=0.7*K;c.shadowOffsetY=1.6*K;
+    c.strokeStyle=col;c.lineWidth=w;c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();
+    noShadow(c);
+    c.strokeStyle='rgba(58,42,50,.2)';c.lineWidth=w*0.42;
+    c.beginPath();c.moveTo(x1+0.1*w,y1+0.27*w);c.lineTo(x2+0.1*w,y2+0.27*w);c.stroke();
+    c.strokeStyle='rgba(255,252,242,'+(white?0.92:0.44)+')';c.lineWidth=w*0.3;
+    c.beginPath();c.moveTo(x1-0.1*w,y1-0.25*w);c.lineTo(x2-0.1*w,y2-0.25*w);c.stroke();
+    if(len>2.2){
+      const ta=Math.atan2(uy,ux)+0.95,tx=Math.cos(ta)*w*0.4,ty=Math.sin(ta)*w*0.4;
+      c.lineCap='butt';c.strokeStyle='rgba(54,38,46,'+(white?0.13:0.21)+')';c.lineWidth=0.5;c.beginPath();
+      for(let d=1.1;d<len-0.8;d+=1.65){const px=x1+ux*d,py=y1+uy*d;c.moveTo(px-tx,py-ty);c.lineTo(px+tx,py+ty);}
+      c.stroke();
+    }
+    if(len>3){
+      c.lineCap='round';c.strokeStyle=col;c.lineWidth=0.42;c.globalAlpha=ga*0.55;c.beginPath();
+      for(let i=0;i<2;i++){
+        const sd=i?1:-1,d=len*(0.2+0.6*hsh(x1+i*3.1,y1)),nx=-uy*sd,ny=ux*sd,px=x1+ux*d+nx*w*0.46,py=y1+uy*d+ny*w*0.46;
+        c.moveTo(px,py);c.lineTo(px+(ux*0.75+nx*0.65)*2.1,py+(uy*0.75+ny*0.65)*2.1);
+      }
+      c.stroke();c.globalAlpha=ga;
+    }
+  }
+  // the filled ground: thick soft threads laid close, each with its own shade and light so the surface reads as ribs
+  function fseg(c,it){
+    const dx=it.x2-it.x1,dy=it.y2-it.y1,len=Math.hypot(dx,dy),ux=dx/len,uy=dy/len;
+    c.lineCap='round';
+    c.strokeStyle='rgba(60,44,54,.18)';c.lineWidth=3.3;c.beginPath();c.moveTo(it.x1+0.3,it.y1+1.05);c.lineTo(it.x2+0.3,it.y2+1.05);c.stroke();
+    c.strokeStyle=it.col;c.lineWidth=3.05;c.beginPath();c.moveTo(it.x1,it.y1);c.lineTo(it.x2,it.y2);c.stroke();
+    c.strokeStyle='rgba(255,252,243,.5)';c.lineWidth=0.95;c.beginPath();c.moveTo(it.x1-0.15,it.y1-0.82);c.lineTo(it.x2-0.15,it.y2-0.82);c.stroke();
+    const ta=Math.atan2(uy,ux)+0.95,tx=Math.cos(ta)*1.15,ty=Math.sin(ta)*1.15;
+    c.lineCap='butt';c.strokeStyle='rgba(60,44,54,.1)';c.lineWidth=0.5;c.beginPath();
+    for(let d=1.2;d<len-0.6;d+=1.9){const px=it.x1+ux*d,py=it.y1+uy*d;c.moveTo(px-tx,py-ty);c.lineTo(px+tx,py+ty);}
+    c.stroke();
+    if(it.f>0.68){
+      const fa=it.f*40,px=it.x1+dx*0.5,py=it.y1+dy*0.5-1.3;
+      c.lineCap='round';c.strokeStyle='rgba(255,251,240,.6)';c.lineWidth=0.4;c.beginPath();c.moveTo(px,py);c.lineTo(px+Math.cos(fa)*2.4,py-Math.abs(Math.sin(fa))*1.7);c.stroke();
+    }
+  }
+  // a wound knot, standing proud of the cloth
+  function knot(c,x,y,r,col){
+    if(r<0.3)return;
+    c.shadowColor='rgba(64,46,44,.5)';c.shadowBlur=3.2*K;c.shadowOffsetX=0.9*K;c.shadowOffsetY=1.9*K;
+    c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,6.2832);c.fill();
+    noShadow(c);
+    const g=c.createRadialGradient(x-r*0.35,y-r*0.42,r*0.05,x,y,r*1.05);
+    g.addColorStop(0,'rgba(255,252,240,.95)');g.addColorStop(0.45,'rgba(255,252,240,0)');g.addColorStop(1,'rgba(48,30,40,.34)');
+    c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,6.2832);c.fill();
+    c.strokeStyle='rgba(52,36,44,.3)';c.lineWidth=0.5;c.beginPath();
+    for(let q=0;q<9.5;q+=0.35){const rr=r*0.12+r*0.085*q,px=x+Math.cos(q)*rr,py=y+Math.sin(q)*rr;q?c.lineTo(px,py):c.moveTo(px,py);}
+    c.stroke();
+  }
+  function item(c,it,f){
+    if(it.k==='l'){seg(c,it.x1,it.y1,lerp(it.x1,it.x2,f),lerp(it.y1,it.y2,f),it.col,it.w);return;}
+    const e=f>=1?1:1-Math.pow(1-f,3)+0.35*Math.sin(f*Math.PI)*(1-f);
+    if(it.k==='o'){knot(c,it.x,it.y,it.r*e,it.col);return;}
+    c.save();c.globalAlpha=Math.min(1,f*1.6);
+    if(it.k==='f'){for(let j=0;j<3;j++){const q=it.a+j*Math.PI/3,dx=Math.cos(q)*it.r*e,dy=Math.sin(q)*it.r*e;seg(c,it.x-dx,it.y-dy,it.x+dx,it.y+dy,it.col,1.9);}}
+    else{const dx=Math.cos(it.a)*1.9*e,dy=Math.sin(it.a)*1.9*e;seg(c,it.x-dx,it.y-dy,it.x+dx,it.y+dy,it.col,2.7);}
+    c.restore();
+  }
+
+  let W=0,H=0,s=1,ox=0,oy=0,dpr=1;
+  const fabric=document.createElement('canvas'),sketch=document.createElement('canvas'),sewn=document.createElement('canvas'),filled=document.createElement('canvas');
+  const sctx=sewn.getContext('2d'),fctx=filled.getContext('2d');
+  const design=c=>c.setTransform(dpr*s,0,0,dpr*s,dpr*ox,dpr*oy);
+
+  function paintFabric(){
+    const c=fabric.getContext('2d'),w=fabric.width,h=fabric.height,step=Math.max(2,Math.round(1.6*dpr));
+    c.setTransform(1,0,0,1,0,0);c.fillStyle='#ede8de';c.fillRect(0,0,w,h);
+    let sd=7;const r=()=>{sd=(sd*16807)%2147483647;return sd/2147483647;};
+    for(let y=0;y<h;y+=step){c.fillStyle=r()<0.5?'rgba(96,78,60,'+(0.02+r()*0.05)+')':'rgba(255,255,255,'+(0.06+r()*0.16)+')';c.fillRect(0,y,w,Math.max(1,step/2));}
+    for(let x=0;x<w;x+=step){c.fillStyle=r()<0.5?'rgba(96,78,60,'+(0.015+r()*0.045)+')':'rgba(255,255,255,'+(0.05+r()*0.13)+')';c.fillRect(x,0,Math.max(1,step/2),h);}
+    const g=c.createRadialGradient(w/2,h*0.46,Math.min(w,h)*0.3,w/2,h/2,Math.hypot(w,h)*0.62);
+    g.addColorStop(0,'rgba(84,64,66,0)');g.addColorStop(1,'rgba(84,64,66,.2)');
+    c.fillStyle=g;c.fillRect(0,0,w,h);
+    // a stitched frame, already on the cloth
+    design(c);
+    const B=12;
+    for(let x=B+3;x<DW-B-6;x+=11.5){seg(c,x,B,x+6.5,B,C.silver,1.9);seg(c,x,DH-B,x+6.5,DH-B,C.silver,1.9);}
+    for(let y=B+3;y<DH-B-6;y+=11.5){seg(c,B,y,B,y+6.5,C.silver,1.9);seg(c,DW-B,y,DW-B,y+6.5,C.silver,1.9);}
+  }
+  function paintSketch(){
+    const c=sketch.getContext('2d');c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,sketch.width,sketch.height);design(c);
+    c.strokeStyle='rgba(84,108,150,.42)';c.lineWidth=0.75;c.lineCap='round';
+    tracks.forEach(L=>L.forEach(it=>{c.beginPath();c.moveTo(it.x1,it.y1);c.lineTo(it.x2,it.y2);c.stroke();}));
+    c.fillStyle='rgba(84,108,150,.42)';
+    pops.forEach(p=>{if(p.nosk)return;c.beginPath();if(p.k==='l'){c.moveTo(p.x1,p.y1);c.lineTo(p.x2,p.y2);c.stroke();}else{c.arc(p.x,p.y,p.k==='o'?1.6:0.9,0,6.2832);c.fill();}});
+  }
+
+  const ptr=[0,0,0];
+  let fp=0,light=null;
+  const touch={x:0,y:0,a:0,down:false};
+  function resewn(T){
+    sctx.setTransform(1,0,0,1,0,0);sctx.clearRect(0,0,sewn.width,sewn.height);design(sctx);
+    fctx.setTransform(1,0,0,1,0,0);fctx.clearRect(0,0,filled.width,filled.height);design(fctx);
+    ptr[0]=ptr[1]=ptr[2]=0;fp=0;advance(T);
+  }
+  function advance(T){
+    while(fp<fills.length&&fills[fp].t<=T){fseg(fctx,fills[fp]);fp++;}
+    for(let n=0;n<2;n++){const L=tracks[n];while(ptr[n]<L.length&&L[ptr[n]].t1<=T){item(sctx,L[ptr[n]],1);ptr[n]++;}}
+    while(ptr[2]<pops.length&&pops[ptr[2]].t1<=T){item(sctx,pops[ptr[2]],1);ptr[2]++;}
+  }
+
+  function layout(T){
+    W=cv.clientWidth;H=cv.clientHeight;dpr=Math.min(window.devicePixelRatio||1,2.5);
+    s=Math.min(W/DW,H/DH);ox=(W-DW*s)/2;oy=(H-DH*s)/2;K=dpr*s;
+    [cv,fabric,sketch,sewn,filled].forEach(k=>{k.width=Math.max(1,Math.round(W*dpr));k.height=Math.max(1,Math.round(H*dpr));});
+    paintFabric();paintSketch();resewn(T);
+    light=ctx.createLinearGradient(0,0,cv.width,cv.height);
+    light.addColorStop(0,'rgba(255,236,200,.5)');light.addColorStop(0.55,'rgba(128,124,124,0)');light.addColorStop(1,'rgba(74,56,84,.3)');
+    const put=(el,y,fs)=>{el.style.top=(oy+y*s)+'px';el.style.fontSize=Math.max(fs*s,fs>30?30:15)+'px';};
+    put(m1,MESSAGE?104:116,43);put(m2,150,18);put(yr,MESSAGE?176:156,15);put(again,606,16);
+  }
+
+  const RGB=['238,168,38','64,140,238'];
+  function spark(x,y,rgb,a,r){
+    const g=ctx.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,'rgba('+rgb+','+a+')');g.addColorStop(0.3,'rgba('+rgb+','+0.62*a+')');g.addColorStop(1,'rgba('+rgb+',0)');
+    ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,6.2832);ctx.fill();
+  }
+  function glint(x,y,r,a){
+    ctx.strokeStyle='rgba(255,255,255,'+a+')';ctx.lineWidth=1.1;ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(x-r,y);ctx.lineTo(x+r,y);ctx.moveTo(x,y-r);ctx.lineTo(x,y+r);ctx.stroke();
+  }
+
+  function frame(T,clock){
+    advance(T);
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.drawImage(fabric,0,0);
+    ctx.drawImage(filled,0,0);
+    const sk=1-clamp((T-T_END-0.3)/2.2,0,1);
+    if(sk>0){ctx.globalAlpha=sk;ctx.drawImage(sketch,0,0);ctx.globalAlpha=1;}
+    ctx.drawImage(sewn,0,0);
+    // low warm light from the upper left, so every thread shows its relief
+    if(light){ctx.globalCompositeOperation='soft-light';ctx.fillStyle=light;ctx.fillRect(0,0,cv.width,cv.height);ctx.globalCompositeOperation='source-over';}
+    design(ctx);
+    // lamplight in the windows, and the glow of the lit tree
+    wins.forEach(w=>{const a=clamp((T-w.it.t1)/1.2,0,1);if(a>0)spark(w.x,w.y,'255,190,92',0.36*a*(0.9+0.1*Math.sin(clock*1.7+w.x)),15);});
+    if(T>T_END+0.4){const a=clamp((T-T_END-0.4)/2,0,1);spark(CX,360,'255,208,132',0.15*a,130);spark(CX,494,'255,208,132',0.2*a,64);}
+    // a finger on the cloth brings a lamp close: warm light, and the knots answer
+    if(touch.a>0.01){
+      ctx.globalCompositeOperation='soft-light';spark(touch.x,touch.y,'255,226,170',0.85*touch.a,90);ctx.globalCompositeOperation='source-over';
+      spark(touch.x,touch.y,'255,214,150',0.16*touch.a,60);
+      knots.forEach(k=>{if(T>=k.t1&&Math.hypot(k.x-touch.x,k.y-touch.y)<62)glint(k.x,k.y,7.5,touch.a);});
+      if(!touch.down)touch.a*=0.94;
+    }
+    for(let n=0;n<2;n++){const L=tracks[n],it=L[ptr[n]];if(it&&T>it.t0)item(ctx,it,(T-it.t0)/(it.t1-it.t0));}
+    for(let j=ptr[2];j<pops.length&&pops[j].t0<=T;j++)item(ctx,pops[j],(T-pops[j].t0)/0.32);
+    // the star's warm halo and the burst when the two lights meet
+    if(T>T_END){
+      const a=clamp((T-T_END)/0.6,0,1);
+      spark(CX,203,'255,196,92',0.5*a*(0.85+0.15*Math.sin(clock*2.1)),34);
+      const f=(T-T_END)/0.9;
+      if(f<1){
+        const e=1-Math.pow(1-f,3);
+        ctx.lineCap='round';ctx.lineWidth=1.8;ctx.strokeStyle='rgba(200,150,40,'+(1-f)+')';
+        for(let j=0;j<12;j++){const q=j*Math.PI/6+0.26,r0=9+44*e,r1=r0+8*(1-f);ctx.beginPath();ctx.moveTo(CX+Math.cos(q)*r0,203+Math.sin(q)*r0);ctx.lineTo(CX+Math.cos(q)*r1,203+Math.sin(q)*r1);ctx.stroke();}
+      }
+      knots.forEach((k,i)=>{if(T<k.t1)return;const gl=Math.pow(Math.max(0,Math.sin(clock*1.25+i*2.1)),12);if(gl>0.02)glint(k.x,k.y,6.5,gl);});
+      const sg=Math.pow(Math.max(0,Math.sin(clock*0.9)),6);
+      if(T>T_END+1)glint(CX,203,9+3*sg,0.35+0.5*sg);
+    }
+    // the two lights
+    const fade=clamp((T-T_IN)/0.5,0,1)*(1-clamp((T-T_END)/0.4,0,1));
+    if(fade>0){
+      const P=lights(T),g=sst(T_WALK-0.3,T_MEET,T);
+      const hb=Math.exp(-Math.pow((T-(T_WALK+0.45))/0.13,2))+Math.exp(-Math.pow((T-(T_WALK+0.85))/0.13,2));
+      if(g>0.02){
+        // hands held: a ribbon of light from one to the other, and one shared glow
+        const lg=ctx.createLinearGradient(P[0][0],P[0][1],P[1][0],P[1][1]);
+        lg.addColorStop(0,'rgba('+RGB[0]+','+0.8*g*fade+')');lg.addColorStop(1,'rgba('+RGB[1]+','+0.8*g*fade+')');
+        ctx.lineCap='round';ctx.strokeStyle=lg;ctx.lineWidth=2.6;ctx.beginPath();ctx.moveTo(P[0][0],P[0][1]);ctx.lineTo(P[1][0],P[1][1]);ctx.stroke();
+        ctx.strokeStyle='rgba(255,255,255,'+0.75*g*fade+')';ctx.lineWidth=0.9;ctx.beginPath();ctx.moveTo(P[0][0],P[0][1]);ctx.lineTo(P[1][0],P[1][1]);ctx.stroke();
+        spark((P[0][0]+P[1][0])/2,(P[0][1]+P[1][1])/2,'255,222,186',(0.24+0.55*hb)*g*fade,21+16*hb);
+      }
+      for(let n=0;n<2;n++){
+        const p=P[n],it=tracks[n][ptr[n]];
+        // the thread each one is drawing out to the stitch being sewn
+        if(it&&T>it.t0){
+          const f=(T-it.t0)/(it.t1-it.t0);
+          ctx.strokeStyle='rgba('+RGB[n]+','+0.42*fade+')';ctx.lineWidth=0.7;ctx.lineCap='round';
+          ctx.beginPath();ctx.moveTo(p[0],p[1]);ctx.lineTo(lerp(it.x1,it.x2,f),lerp(it.y1,it.y2,f));ctx.stroke();
+        }
+        for(let k=7;k>=1;k--){const q=lights(T-k*0.07)[n];spark(q[0],q[1],RGB[n],0.13*fade*(1-k/8),9-k*0.6);}
+        spark(p[0],p[1],RGB[n],0.95*fade,15*(1+0.4*hb));
+        ctx.fillStyle='rgba(255,255,255,'+fade+')';ctx.beginPath();ctx.arc(p[0],p[1],1.9,0,6.2832);ctx.fill();
+        glint(p[0],p[1],6+1.5*Math.sin(clock*3+n*2),0.9*fade);
+      }
+    }
+    const done=T>=T_TEXT;
+    m1.classList.toggle('show',done);m2.classList.toggle('show',done);yr.classList.toggle('show',done);
+    again.classList.toggle('show',T>=T_BTN);
+  }
+
+  const fixed=new URLSearchParams(location.search).get('t');
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(fixed!==null||reduce){
+    const Tf=fixed!==null?parseFloat(fixed):99;
+    document.documentElement.dataset.tend=T_END.toFixed(2);
+    layout(Tf);frame(Tf,Tf);
+    window.addEventListener('resize',()=>{layout(Tf);frame(Tf,Tf);});
+    again.style.display='none';
+    return;
+  }
+  let T=0,clock=0,last=0;
+  layout(0);
+  window.addEventListener('resize',()=>layout(T));
+  again.addEventListener('click',()=>{T=0;resewn(0);});
+  const feel=e=>{const r=cv.getBoundingClientRect();touch.x=(e.clientX-r.left-ox)/s;touch.y=(e.clientY-r.top-oy)/s;touch.a=1;};
+  cv.addEventListener('pointerdown',e=>{touch.down=true;feel(e);});
+  cv.addEventListener('pointermove',e=>{if(touch.down||e.pointerType==='mouse')feel(e);});
+  ['pointerup','pointercancel','pointerleave'].forEach(n=>cv.addEventListener(n,()=>{touch.down=false;}));
+  function loop(now){
+    const dt=Math.min(0.1,Math.max(0,(now-last)/1000));last=now;T+=dt;clock+=dt;
+    frame(T,clock);requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(now=>{last=now;requestAnimationFrame(loop);});
+})();
+</script>
+</body>
+</html>
